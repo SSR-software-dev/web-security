@@ -2,3 +2,5 @@
 __pycache__
 
 waf-log.json
+graphify-out/
+.worktrees/
