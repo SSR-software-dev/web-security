@@ -63,12 +63,12 @@ graphify update .                # 갱신
 - `definition` 키: `ipv4Network`, `ipv6Network`, `method`, `header`, `cookie`, `urlResource`, `queryString`, `queryParameter`, `body`, `jsonBody`.
 - **모르는 키는 조용히 무시된다.** 철자를 틀려 조건이 하나도 안 남으면 모든 요청이 일치한다. `action`, `severity` 오타도 시작할 때 걸리지 않는다.
 - 조건이 여러 개면 모두 맞아야 한다(AND). `method`는 완전 일치, IP는 대역 포함, 나머지는 정규식이다.
-- `header`, `cookie`, `queryParameter`, `jsonBody`는 `이름: 정규식` 꼴이고 `"*"`는 모든 이름이다.
+- `header`, `cookie`, `queryParameter`, `jsonBody`는 `이름: 정규식` 꼴이고 `"*"`는 모든 이름이다. 한 항목 안에 이름을 여러 개 쓰면 **하나만 맞아도 된다**(OR).
 - 정규식의 줄바꿈은 지우고 이어 붙인다(YAML `|` 블록). 줄 끝 공백은 정규식에 남는다.
 - 헤더 이름은 소문자로 바뀐다. 헤더 값, 경로, 쿼리, 본문은 URL 디코딩 후 검사하지만 **쿠키는 디코딩하지 않는다.**
 - ALLOW 규칙은 평가에서 빠진다. 처음 일치한 규칙에서 멈추며, 디렉터리 안 순서는 `os.walk`에 달려 있다.
-- `waf-config.yml` 키: `rules`(`file`은 파일이나 디렉터리, 실행 위치 기준 경로. `action`으로 덮어쓰기), `allow`(`ipv4Network`, `ipv6Network`, `userAgent`), `x-forwarded-for`(신뢰 프록시), `size`(`max`, `action`: ALLOW/BLOCK만), `block`(차단 페이지 파일).
-- `size`를 생략하면 8KB 초과 본문은 ALLOW다.
+- `waf-config.yml` 키: `rules`(`file`은 파일이나 디렉터리, 실행 위치 기준 경로. `action`으로 덮어쓰기), `allow`(`ipv4Network`, `ipv6Network`, `userAgent`), `x-forwarded-for`(신뢰 프록시), `size`(`max`와 `action` 둘 다 필요, `action`은 ALLOW/BLOCK만), `block`(차단 페이지 파일).
+- `size`를 생략하면 `max` 8KB, `action` ALLOW다. 넘는 본문은 비우고 나머지 항목만 검사한다.
 - 규칙이나 정규식을 바꾸면 오탐(정상 요청)과 미탐(공격 요청)을 함께 확인한다.
 
 ## 건드리면 안 되는 것
@@ -92,7 +92,7 @@ graphify update .                # 갱신
 8. [재현] 기본 규칙 오탐: 문자열이 있는 JSON 본문(SQLi), `JSESSIONID` 쿠키(XSS). 원인은 `"`, `on[a-z]+=` 같은 넓은 패턴.
 9. [코드] `ruleset.py:17-22`, `handler.py:46`: 먼저 걸린 COUNT 규칙이 뒤의 BLOCK을 무력화한다.
 10. [코드] `rules/`: SSRF의 `[^https?]://`는 문자 집합이라 `ftp://` 등이 통과, XSS는 `<script src=…>`를 놓침, URL 경로 규칙 없음.
-11. [코드] User-Agent 없음, `X-Forwarded-For: unknown` 등은 예외가 나 오류 응답 없이 끊긴다.
+11. [코드] User-Agent 없음, `X-Forwarded-For: unknown` 등은 예외가 나 오류 응답 없이 빈 응답이나 무응답이 된다.
 12. [재현] 규칙의 키·action 오타를 잡지 못한다(`definition.py:55-65`, `action.py:8-12`).
 13. [코드] `detector.py:129-146`: `jsonBody` 규칙은 숫자 값이나 최상위 배열에서 예외.
 14. [코드] 로그: 재시작마다 배열이 중첩되고, 탐지마다 파일 전체를 다시 쓴다.
