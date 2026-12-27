@@ -61,43 +61,39 @@ graphify update .                # 갱신
 
 - 규칙 파일 필수 키: `name`, `description`, `severity`(CRITICAL/HIGH/MEDIUM/LOW), `action`(ALLOW/COUNT/BLOCK), `definition`. 검증은 `assert`다.
 - `definition` 키: `ipv4Network`, `ipv6Network`, `method`, `header`, `cookie`, `urlResource`, `queryString`, `queryParameter`, `body`, `jsonBody`.
-- **모르는 키는 조용히 무시된다.** 철자를 틀려 조건이 하나도 안 남으면 모든 요청이 일치한다. `action`, `severity` 오타도 시작할 때 걸리지 않는다.
+- 키, `action`, `severity`의 철자는 시작할 때 검증하지 않으므로 정확히 쓴다.
 - 조건이 여러 개면 모두 맞아야 한다(AND). `method`는 완전 일치, IP는 대역 포함, 나머지는 정규식이다.
 - `header`, `cookie`, `queryParameter`, `jsonBody`는 `이름: 정규식` 꼴이고 `"*"`는 모든 이름이다. 한 항목 안에 이름을 여러 개 쓰면 **하나만 맞아도 된다**(OR).
 - 정규식의 줄바꿈은 지우고 이어 붙인다(YAML `|` 블록). 줄 끝 공백은 정규식에 남는다.
-- 헤더 이름은 소문자로 바뀐다. 헤더 값, 경로, 쿼리, 본문은 URL 디코딩 후 검사하지만 **쿠키는 디코딩하지 않는다.**
-- ALLOW 규칙은 평가에서 빠진다. 처음 일치한 규칙에서 멈추며, 디렉터리 안 순서는 `os.walk`에 달려 있다.
-- `waf-config.yml` 키: `rules`(`file`은 파일이나 디렉터리, 실행 위치 기준 경로. `action`으로 덮어쓰기), `allow`(`ipv4Network`, `ipv6Network`, `userAgent`), `x-forwarded-for`(신뢰 프록시), `size`(`max`와 `action` 둘 다 필요, `action`은 ALLOW/BLOCK만), `block`(차단 페이지 파일).
-- `size`를 생략하면 `max` 8KB, `action` ALLOW다. 넘는 본문은 비우고 나머지 항목만 검사한다.
+- 헤더 이름은 소문자로 바뀌므로 규칙과 테스트 기대값도 소문자로 맞춘다.
+- ALLOW 규칙은 평가에서 빠진다.
+- `waf-config.yml` 키: `rules`(`file`은 파일이나 디렉터리, 실행 위치 기준 경로. `action`으로 덮어쓰기), `allow`(`ipv4Network`, `ipv6Network`, `userAgent`), `x-forwarded-for`(신뢰 프록시), `size`(`max`, `action`), `block`(차단 페이지 파일).
 - 규칙이나 정규식을 바꾸면 오탐(정상 요청)과 미탐(공격 요청)을 함께 확인한다.
+
+## 보안 규칙
+
+- 인증, 권한(allowlist·신뢰 프록시), 입력 검증, 요청·응답 전달, 로그를 바꿀 때는 병합 전에 보안 점검을 거친다.
+- 공개 저장소이므로 고치지 않은 취약점의 위치, 원인, 재현 방법은 코드 주석, 문서, 커밋 메시지, 이슈, PR에 쓰지 않고 담당자에게 비공개로 알린다.
 
 ## 건드리면 안 되는 것
 
-- 실행 로그(`waf-log.json`, `-l`로 지정한 파일)에는 Authorization, 쿠키, 본문이 평문으로 남는다. 커밋하지 말고 이슈·PR에 붙이지 않는다.
+- 실행 로그(`waf-log.json`, `-l`로 지정한 파일)에는 요청의 민감한 정보가 담길 수 있다. 커밋하지 말고 이슈·PR에 붙이지 않는다.
 - `.env`는 커밋하지 않는다. 저장소에 비밀값을 넣지 않는다.
 - `LICENSE`의 저작권 표시와 README의 팀원 표기는 요청 없이 바꾸지 않는다.
 - git 기록을 재작성하거나 force push하지 않는다.
 
-## 알려진 문제
+## 알려진 문제 (기능·빌드)
 
-커밋 `0cf2350` 기준. [재현]은 실행해 확인, [코드]는 코드를 읽어 확인.
+커밋 `0cf2350` 기준. [재현]은 실행해 확인, [코드]는 코드를 읽어 확인. 테스트 문제는 위 "설치·실행·테스트"에 있다.
 
 1. [재현] `config.py:85-89`: `forward`를 초기화하지 않아 신뢰 목록 밖 IP는 `UnboundLocalError`, 응답 없음.
-2. [재현] `config.py:75-76`, `handler.py:19-24`: 8KB 넘는 본문은 본문 검사를 건너뛴다. 24번 줄은 `http.json_body`가 아닌 `self.json_body`를 비운다.
-3. [재현] `request.py:10-13,45-46`: 쿠키 우회 3가지(URL 인코딩, 깨진 조각이 앞에 있음, `Cookie` 헤더 2개).
-4. [코드] `proxy.py:82-98`: chunked를 풀고도 `Transfer-Encoding` 헤더를 그대로 보낸다.
-5. [코드] `proxy.py:27-103`: 길이 없는 응답은 본문 유실, HEAD·304는 멈춤, `Reader.read` 재귀 한도, EOF 미처리.
-6. [코드] `config.py:96`: allowlist의 User-Agent 조건이 반대(`not user_agent_`여야 함).
-7. [코드] `config.py:89-102`, `request.py:34-37`: 위조한 X-Forwarded-For로 allowlist 통과.
-8. [재현] 기본 규칙 오탐: 문자열이 있는 JSON 본문(SQLi), `JSESSIONID` 쿠키(XSS). 원인은 `"`, `on[a-z]+=` 같은 넓은 패턴.
-9. [코드] `ruleset.py:17-22`, `handler.py:46`: 먼저 걸린 COUNT 규칙이 뒤의 BLOCK을 무력화한다.
-10. [코드] `rules/`: SSRF의 `[^https?]://`는 문자 집합이라 `ftp://` 등이 통과, XSS는 `<script src=…>`를 놓침, URL 경로 규칙 없음.
-11. [코드] User-Agent 없음, `X-Forwarded-For: unknown` 등은 예외가 나 오류 응답 없이 빈 응답이나 무응답이 된다.
-12. [재현] 규칙의 키·action 오타를 잡지 못한다(`definition.py:55-65`, `action.py:8-12`).
-13. [코드] `detector.py:129-146`: `jsonBody` 규칙은 숫자 값이나 최상위 배열에서 예외.
-14. [코드] 로그: 재시작마다 배열이 중첩되고, 탐지마다 파일 전체를 다시 쓴다.
-15. [코드] 읽기 시간 제한이 없고 크기 검사 전에 본문을 전부 메모리에 읽는다.
-16. [코드] README의 clone 주소가 원본 저장소를 가리킨다.
+2. [코드] `proxy.py`: 길이 표시가 없는 응답은 본문이 사라지고, HEAD·304 응답은 멈춘다.
+3. [재현] 기본 규칙 오탐: 문자열이 있는 JSON 본문, `JSESSIONID` 쿠키가 있는 정상 요청을 차단한다.
+4. [코드] `handler.py:35`: User-Agent가 없는 요청은 빈 응답이 된다.
+5. [재현] 규칙의 키·action 오타를 잡지 못한다.
+6. [코드] `detector.py:129-146`: `jsonBody` 규칙은 숫자 값이나 최상위 배열에서 예외가 난다.
+7. [코드] `waf.py:71-82`: 재시작할 때마다 로그 배열이 한 겹씩 중첩된다.
+8. [코드] README의 clone 주소가 원본 저장소를 가리킨다.
 
 ## 작업 규칙
 
